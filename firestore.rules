@@ -222,6 +222,13 @@ service cloud.firestore {
         && request.resource.data.created_by == myEmail()
         && (isAdmin() || orderCounterAfter() == request.resource.data.number);
 
+      // Un administrador puede cambiar SOLO el cliente de cualquier misión (incluso eliminada):
+      // así se corrige la cédula de un cliente desde Configuración.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['client_id'])
+        && request.resource.data.client_id is string
+        && request.resource.data.client_id.size() > 0;
+
       // Una misión eliminada solo admite reabrirla (deleted -> false).
       allow update: if isStaff()
         && validOrder(request.resource.data)

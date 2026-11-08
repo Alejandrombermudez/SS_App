@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ALIASES_DOC, planClientDelete, planClientMove, type ClientSnapshot } from '../web/src/screens/settings/clientOps';
 import {
   assertFails,
   assertSucceeds,
@@ -399,5 +400,71 @@ describe('misiones (órdenes y cotizaciones)', () => {
 
   it('el id del documento debe ser el número', async () => {
     await assertFails(setDoc(doc(dbAs(OWNER), 'orders', 'abc'), order(20, OWNER)));
+  });
+});
+
+describe('administración de clientes: cambiar cédula y eliminar', () => {
+  async function snapshot(db: Firestore): Promise<ClientSnapshot> {
+    const [c, v, o, a, s] = await Promise.all([
+      getDocs(collection(db, 'clients')),
+      getDocs(collection(db, 'vehicles')),
+      getDocs(collection(db, 'orders')),
+      getDocs(collection(db, 'client_accounts')),
+      getDoc(doc(db, 'settings', ALIASES_DOC)),
+    ]);
+    const m = (x: typeof c) => new Map(x.docs.map((d) => [d.id, d.data()]));
+    return { clients: m(c), vehicles: m(v), orders: m(o), accounts: m(a), aliases: (s.data()?.map as Record<string, string>) ?? {} };
+  }
+  async function apply(db: Firestore, writes: ReturnType<typeof planClientMove>) {
+    const batch = writeBatch(db);
+    for (const w of writes) {
+      const ref = doc(db, w.collection, w.id);
+      if (w.data === null) batch.delete(ref);
+      else batch.set(ref, w.data, { merge: !!w.merge });
+    }
+    await batch.commit();
+  }
+
+  it('el admin pasa todo a la cédula correcta (incluso misiones eliminadas) y la vieja desaparece', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'orders', '120'), { number: 120, client_id: '1000', deleted: true, deleted_by: STAFF });
+      await setDoc(doc(d, 'vehicles', 'OTR99X'), { brand: 'AKT', client_id: '2000', transfers: [{ from: '1000', to: '2000', date: '2026-01-01', by: OWNER }] });
+      await setDoc(doc(d, 'clients', '1013'), { name: '', phone: '311' });
+    });
+    const db = dbAs(OWNER);
+    await assertSucceeds(apply(db, planClientMove(await snapshot(db), '1000', '1013')));
+    const after = await snapshot(db);
+    expect(after.clients.has('1000')).toBe(false);
+    expect(after.clients.get('1013')).toMatchObject({ name: 'Cliente', phone: '300' });
+    expect(after.vehicles.get('ABC12D')!.client_id).toBe('1013');
+    expect(after.vehicles.get('OTR99X')!.transfers).toEqual([{ from: '1013', to: '2000', date: '2026-01-01', by: OWNER }]);
+    expect(after.orders.get('127')!.client_id).toBe('1013');
+    expect(after.orders.get('120')!.client_id).toBe('1013');
+    expect(after.accounts.get(CLIENT)!.client_id).toBe('1013');
+    expect(after.aliases).toEqual({ '1000': '1013' });
+    // El cliente sigue viendo su moto y sus misiones con la cédula nueva.
+    await assertSucceeds(getDoc(doc(dbAs(CLIENT), 'vehicles', 'ABC12D')));
+  });
+
+  it('el personal no puede cambiar el cliente de una misión fuera de la edición normal', async () => {
+    await assertFails(updateDoc(doc(dbAs(STAFF), 'orders', '127'), { client_id: '2000' }));
+    await assertFails(updateDoc(doc(dbAs(OWNER), 'orders', '127'), { client_id: '2000', km: 5 }));
+    await assertSucceeds(updateDoc(doc(dbAs(OWNER), 'orders', '127'), { client_id: '2000' }));
+  });
+
+  it('eliminar: se bloquea si hay misiones; sin misiones borra cliente, motos y acceso', async () => {
+    const db = dbAs(OWNER);
+    expect(() => planClientDelete({ clients: new Map(), vehicles: new Map(), orders: new Map([['1', { client_id: '1000' }]]), accounts: new Map(), aliases: {} }, '1000')).toThrow();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const d = ctx.firestore();
+      await setDoc(doc(d, 'clients', '3000'), { name: 'Prueba' });
+      await setDoc(doc(d, 'vehicles', 'PRB11A'), { brand: 'X', client_id: '3000' });
+      await setDoc(doc(d, 'client_accounts', 'prueba@gmail.com'), { client_id: '3000' });
+    });
+    await assertFails(apply(dbAs(STAFF), planClientDelete(await snapshot(db), '3000')));
+    await assertSucceeds(apply(db, planClientDelete(await snapshot(db), '3000')));
+    const after = await snapshot(db);
+    expect(after.clients.has('3000') || after.vehicles.has('PRB11A') || after.accounts.has('prueba@gmail.com')).toBe(false);
   });
 });

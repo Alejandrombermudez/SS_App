@@ -1,5 +1,6 @@
 import { computeTotals } from '../../utils/orderMath';
 import { planCatalog } from './catalogSync';
+import { resolveAlias } from './clientOps';
 
 // Formato de DB/export/ssm-export.json (tools/access-export/export_access.py).
 export interface AccessExport {
@@ -108,6 +109,24 @@ function diff(id: string, label: string, access: Record<string, unknown>, existi
   return { id, label, kind: changes.length ? 'update' : 'same', changes, data };
 }
 
+/**
+ * Cédulas corregidas en la app (Configuración → Clientes): lo que en Access sigue con la cédula
+ * vieja se importa con la correcta, así la importación no vuelve a crear al cliente duplicado.
+ */
+function withAliases(exp: AccessExport, aliases: Record<string, string>): AccessExport {
+  if (!Object.keys(aliases).length) return exp;
+  const fix = (id: string) => resolveAlias(aliases, id);
+  const seen = new Set<string>();
+  return {
+    ...exp,
+    clients: exp.clients
+      .map((c) => ({ ...c, id: fix(c.id) }))
+      .filter((c) => !seen.has(c.id) && !!seen.add(c.id)),
+    vehicles: exp.vehicles.map((v) => ({ ...v, client_id: fix(v.client_id) })),
+    orders: exp.orders.map((o) => ({ ...o, client_id: fix(o.client_id) })),
+  };
+}
+
 export function buildPlan(
   exp: AccessExport,
   existing: {
@@ -119,8 +138,9 @@ export function buildPlan(
     clientAccounts: Existing;
     counter: number;
   },
-  options: { catalogExact?: boolean } = {},
+  options: { catalogExact?: boolean; clientAliases?: Record<string, string> } = {},
 ): ImportPlan {
+  exp = withAliases(exp, options.clientAliases ?? {});
   const clients = exp.clients.map((c) => {
     const { id, ...fields } = c;
     return diff(id, fields.name || id, fields, existing.clients.get(id), { address: '', city: '' });

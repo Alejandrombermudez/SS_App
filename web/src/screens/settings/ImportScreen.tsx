@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { collection, doc, getDoc, getDocs, serverTimestamp, Timestamp, writeBatch } from 'firebase/firestore';
 import { AlertTriangle, CheckCircle2, ChevronDown, FileUp } from 'lucide-react';
 import { db } from '../../firebase';
+import { ALIASES_DOC } from './clientOps';
 import { useAuth } from '../../contexts/AuthContext';
 import { ScreenHeader, Section, Spinner } from '../../components/ui';
 import { formatCOP } from '../../utils/format';
@@ -61,7 +62,7 @@ export default function ImportScreen() {
     lastData.current = data;
     setStage('analyzing');
     try {
-      const [clients, vehicles, services, orders, professions, accounts, counter] = await Promise.all([
+      const [clients, vehicles, services, orders, professions, accounts, counter, aliases] = await Promise.all([
         getDocs(collection(db, 'clients')),
         getDocs(collection(db, 'vehicles')),
         getDocs(collection(db, 'services')),
@@ -69,6 +70,7 @@ export default function ImportScreen() {
         getDocs(collection(db, 'professions')),
         getDocs(collection(db, 'client_accounts')),
         getDoc(doc(db, 'counters', 'orders')),
+        getDoc(doc(db, 'settings', ALIASES_DOC)),
       ]);
       const toMap = (snap: typeof clients) => new Map(snap.docs.map((d) => [d.id, d.data()]));
       setPlan(
@@ -80,7 +82,7 @@ export default function ImportScreen() {
           professions: new Set(professions.docs.map((d) => String(d.data().name ?? '').trim().toLowerCase())),
           clientAccounts: toMap(accounts),
           counter: Number(counter.data()?.last) || 0,
-        }, { catalogExact }),
+        }, { catalogExact, clientAliases: (aliases.data()?.map as Record<string, string>) ?? {} }),
       );
       setStage('ready');
     } catch (err) {

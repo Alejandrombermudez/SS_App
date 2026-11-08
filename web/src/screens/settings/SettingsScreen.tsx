@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
-import { ChevronRight, DatabaseZap, Trash2, UserPlus } from 'lucide-react';
+import { ChevronRight, DatabaseZap, IdCard, Trash2, UserPlus } from 'lucide-react';
 import { db, ADMIN_EMAILS } from '../../firebase';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBusinessSettings } from '../../data/hooks';
@@ -39,6 +39,18 @@ export default function SettingsScreen() {
             <span className="flex-1">
               <span className="block font-medium">Todas las misiones · borrar definitivamente</span>
               <span className="block text-xs text-gray-400">Elimina misiones para siempre (distinto de Descartar)</span>
+            </span>
+            <ChevronRight className="h-4 w-4 text-gray-500" />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/settings/clients')}
+            className="mt-2 flex w-full items-center gap-3 rounded-lg bg-[#112240] p-4 text-left hover:bg-[#15294d]"
+          >
+            <IdCard className="h-5 w-5 shrink-0 text-red-300" />
+            <span className="flex-1">
+              <span className="block font-medium">Clientes · cambiar cédula o eliminar</span>
+              <span className="block text-xs text-gray-400">Corrige cédulas, une duplicados y borra clientes sin historial</span>
             </span>
             <ChevronRight className="h-4 w-4 text-gray-500" />
           </button>

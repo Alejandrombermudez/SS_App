@@ -18,6 +18,7 @@ const InvoiceScreen = lazy(() => import('./screens/invoice/InvoiceScreen'));
 const SettingsScreen = lazy(() => import('./screens/settings/SettingsScreen'));
 const ImportScreen = lazy(() => import('./screens/settings/ImportScreen'));
 const PurgeOrdersScreen = lazy(() => import('./screens/settings/PurgeOrdersScreen'));
+const ClientsAdminScreen = lazy(() => import('./screens/settings/ClientsAdminScreen'));
 const FinanceScreen = lazy(() => import('./screens/finance/FinanceScreen'));
 
 const staff = (el: ReactNode) => <ProtectedRoute>{el}</ProtectedRoute>;
@@ -41,6 +42,7 @@ export default function App() {
             <Route path="/settings" element={admin(<SettingsScreen />)} />
             <Route path="/settings/import" element={admin(<ImportScreen />)} />
             <Route path="/settings/missions" element={admin(<PurgeOrdersScreen />)} />
+            <Route path="/settings/clients" element={admin(<ClientsAdminScreen />)} />
             <Route path="/finanzas" element={admin(<FinanceScreen />)} />
           </Routes>
         </Suspense>
