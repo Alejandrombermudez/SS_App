@@ -179,7 +179,8 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 const HELP: Partial<Record<PhotoError['code'], string>> = {
-  'no-access': 'La carpeta 05.CLIENTES aún no está compartida con la app (ss-fotos@taller-ss.iam.gserviceaccount.com).',
+  'no-access': 'Debe compartirse como Editor con ss-fotos@taller-ss.iam.gserviceaccount.com.',
+  'no-write': 'Debe compartirse como Editor con ss-fotos@taller-ss.iam.gserviceaccount.com.',
   'not-configured': 'Falta terminar la configuración de las fotos en el servidor.',
   'api-disabled': 'Falta activar la API de Google Drive en el proyecto.',
   network: 'Revisa tu conexión a internet.',

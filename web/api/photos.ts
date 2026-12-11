@@ -35,16 +35,28 @@ async function readOrder(idToken: string, n: string): Promise<OrderInfo> {
 const folderCache = new Map<string, { id: string | null; at: number }>();
 
 async function findFolder(n: string, o: OrderInfo): Promise<string | null> {
-  const linked = o.photosUrl ? folderIdFromUrl(o.photosUrl) : null;
-  if (linked) return linked;
   const hit = folderCache.get(n);
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.id;
-  await assertFolderAccess(ROOT, false);
+  const linked = o.photosUrl ? folderIdFromUrl(o.photosUrl) : null;
+  if (linked) {
+    // Sin acceso, Drive responde una lista vacía: se comprueba antes para avisar bien.
+    await assertFolderAccess(linked, false).catch(rootNotShared);
+    folderCache.set(n, { id: linked, at: Date.now() });
+    return linked;
+  }
+  await assertFolderAccess(ROOT, false).catch(rootNotShared);
   const plateFolder = pickPlateFolder(await listFolders(ROOT, o.plate), o.plate);
   const day = plateFolder ? pickDateFolder(await listFolders(plateFolder.id), o.entryDate) : null;
   const id = day?.id ?? null;
   folderCache.set(n, { id, at: Date.now() });
   return id;
+}
+
+function rootNotShared(err: unknown): never {
+  if (err instanceof HttpError && err.code === 'no-access') {
+    throw new HttpError(404, 'no-access', 'La carpeta 05.CLIENTES aún no está compartida con la app.');
+  }
+  throw err;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -91,7 +103,7 @@ export async function POST(req: Request): Promise<Response> {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(order.entryDate)) throw new HttpError(400, 'bad-request', 'La misión no tiene fecha de ingreso.');
     const vehicle = await readAsUser(token, `vehicles/${encodeURIComponent(order.plate)}`).catch(() => ({}) as Record<string, string>);
 
-    await assertFolderAccess(ROOT, true);
+    await assertFolderAccess(ROOT, true).catch(rootNotShared);
     let created = false;
     let plateFolder = pickPlateFolder(await listFolders(ROOT, order.plate), order.plate);
     if (!plateFolder) {
