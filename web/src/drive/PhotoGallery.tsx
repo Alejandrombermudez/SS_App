@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, ExternalLink, Images, Lock, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Images, X } from 'lucide-react';
 import { Spinner } from '../components/ui';
-import {
-  DriveError,
-  fetchPhotoUrl,
-  folderIdFromUrl,
-  getDriveToken,
-  hasDriveToken,
-  listPhotos,
-  type DrivePhoto,
-} from './driveApi';
+import { listMissionPhotos, missionPhotoUrl, PhotoError, type MissionPhoto } from './photosApi';
 
-/** Botón + galería a pantalla completa con las fotos de una carpeta de Drive, sin salir de la app. */
-export default function PhotosButton({ url, title, className }: { url: string; title: string; className?: string }) {
+/** Botón + galería a pantalla completa con las fotos de una misión, sin salir de la app. */
+export default function PhotosButton({
+  order,
+  title,
+  className,
+  showDriveLink = false,
+}: {
+  order: number;
+  title: string;
+  className?: string;
+  /** Solo el personal abre la carpeta en Drive (los clientes no tienen acceso a ella). */
+  showDriveLink?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -22,39 +25,34 @@ export default function PhotosButton({ url, title, className }: { url: string; t
       </button>
       {/* En un portal: así la galería ocupa toda la pantalla aunque el botón esté dentro de un
           contenedor con filtro/desenfoque (que haría que "fixed" se midiera contra ese contenedor). */}
-      {open && createPortal(<Gallery url={url} title={title} onClose={() => setOpen(false)} />, document.body)}
+      {open &&
+        createPortal(<Gallery order={order} title={title} showDriveLink={showDriveLink} onClose={() => setOpen(false)} />, document.body)}
     </>
   );
 }
 
 type State =
-  | { kind: 'ask' }
   | { kind: 'loading' }
-  | { kind: 'ready'; token: string; photos: DrivePhoto[] }
-  | { kind: 'error'; error: DriveError };
+  | { kind: 'ready'; photos: MissionPhoto[]; folderUrl: string | null }
+  | { kind: 'error'; error: PhotoError };
 
-function Gallery({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
-  const folderId = folderIdFromUrl(url);
-  const [state, setState] = useState<State>(hasDriveToken() ? { kind: 'loading' } : { kind: 'ask' });
+function Gallery({ order, title, showDriveLink, onClose }: { order: number; title: string; showDriveLink: boolean; onClose: () => void }) {
+  const [state, setState] = useState<State>({ kind: 'loading' });
   const [index, setIndex] = useState<number | null>(null);
 
-  const load = useCallback(
-    async (prompt: boolean) => {
-      if (!folderId) {
-        setState({ kind: 'error', error: new DriveError('other', 'El enlace de la carpeta no es válido.') });
-        return;
-      }
-      setState({ kind: 'loading' });
-      try {
-        const token = await getDriveToken(prompt);
-        const photos = await listPhotos(folderId, token);
-        setState({ kind: 'ready', token, photos });
-      } catch (err) {
-        setState({ kind: 'error', error: err instanceof DriveError ? err : new DriveError('other', 'No se pudieron cargar las fotos.') });
-      }
-    },
-    [folderId],
-  );
+  const load = useCallback(async () => {
+    setState({ kind: 'loading' });
+    try {
+      const { photos, folderUrl } = await listMissionPhotos(order);
+      setState({ kind: 'ready', photos, folderUrl });
+    } catch (err) {
+      setState({ kind: 'error', error: err instanceof PhotoError ? err : new PhotoError('error', 'No se pudieron cargar las fotos.') });
+    }
+  }, [order]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -63,11 +61,6 @@ function Gallery({ url, title, onClose }: { url: string; title: string; onClose:
       document.body.style.overflow = prev;
     };
   }, []);
-
-  // Si ya hay permiso en esta sesión, carga directo (sin ventana emergente).
-  useEffect(() => {
-    if (hasDriveToken()) void load(false);
-  }, [load]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -91,26 +84,14 @@ function Gallery({ url, title, onClose }: { url: string; title: string; onClose:
           <h2 className="truncate font-semibold">Fotos · {title}</h2>
           {state.kind === 'ready' && <p className="text-xs text-gray-400">{state.photos.length} foto{state.photos.length === 1 ? '' : 's'}</p>}
         </div>
-        <a href={url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs text-gray-400 hover:text-white">
-          <ExternalLink className="h-3.5 w-3.5" /> Drive
-        </a>
+        {showDriveLink && state.kind === 'ready' && state.folderUrl && (
+          <a href={state.folderUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs text-gray-400 hover:text-white">
+            <ExternalLink className="h-3.5 w-3.5" /> Drive
+          </a>
+        )}
       </header>
 
       <div className="flex-1 overflow-y-auto p-3">
-        {state.kind === 'ask' && (
-          <Centered>
-            <Lock className="mx-auto h-10 w-10 text-gray-400" />
-            <p className="mt-3 font-medium">Permiso para ver las fotos</p>
-            <p className="mt-1 max-w-xs text-sm text-gray-400">
-              Google te pedirá una sola vez permiso de <strong>solo lectura</strong> en tu Drive para mostrar las fotos de
-              esta misión aquí mismo. No se modifica nada.
-            </p>
-            <button type="button" onClick={() => void load(true)} className="mt-4 rounded-md bg-[#E63946] px-5 py-2.5 font-semibold">
-              Autorizar y ver fotos
-            </button>
-          </Centered>
-        )}
-
         {state.kind === 'loading' && (
           <Centered>
             <Spinner />
@@ -118,28 +99,22 @@ function Gallery({ url, title, onClose }: { url: string; title: string; onClose:
           </Centered>
         )}
 
-        {state.kind === 'error' && <ErrorView error={state.error} onRetry={() => void load(true)} url={url} />}
+        {state.kind === 'error' && <ErrorView error={state.error} onRetry={() => void load()} />}
 
         {state.kind === 'ready' && state.photos.length === 0 && (
           <Centered>
-            <p className="text-sm text-gray-400">Esta carpeta todavía no tiene fotos.</p>
+            <Images className="mx-auto h-10 w-10 text-gray-500" />
+            <p className="mt-3 text-sm text-gray-400">
+              {state.folderUrl ? 'La carpeta de esta misión todavía no tiene fotos.' : 'Esta misión todavía no tiene fotos.'}
+            </p>
           </Centered>
         )}
 
         {state.kind === 'ready' && state.photos.length > 0 && (
           <div className="mx-auto grid max-w-5xl grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5">
             {state.photos.map((p, i) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setIndex(i)}
-                className="aspect-square overflow-hidden rounded bg-white/5"
-              >
-                {p.thumbnail ? (
-                  <img src={p.thumbnail} alt={p.name} loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-                ) : (
-                  <span className="flex h-full items-center justify-center text-[10px] text-gray-500">{p.name}</span>
-                )}
+              <button key={p.id} type="button" onClick={() => setIndex(i)} className="aspect-square overflow-hidden rounded bg-white/5">
+                <Thumb order={order} photo={p} />
               </button>
             ))}
           </div>
@@ -147,9 +122,55 @@ function Gallery({ url, title, onClose }: { url: string; title: string; onClose:
       </div>
 
       {state.kind === 'ready' && index !== null && (
-        <Lightbox photos={state.photos} token={state.token} index={index} onIndex={setIndex} onClose={() => setIndex(null)} />
+        <Lightbox order={order} photos={state.photos} index={index} onIndex={setIndex} onClose={() => setIndex(null)} />
       )}
     </div>
+  );
+}
+
+/** Miniatura que se descarga cuando entra en pantalla. */
+function Thumb({ order, photo }: { order: number; photo: MissionPhoto }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let url: string | null = null;
+    let alive = true;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        missionPhotoUrl(order, photo.id, 400)
+          .then((u) => {
+            url = u;
+            if (alive) setSrc(u);
+            else URL.revokeObjectURL(u);
+          })
+          .catch(() => alive && setFailed(true));
+      },
+      { rootMargin: '200px' },
+    );
+    io.observe(el);
+    return () => {
+      alive = false;
+      io.disconnect();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [order, photo.id]);
+
+  return (
+    <span ref={ref} className="flex h-full w-full items-center justify-center">
+      {src ? (
+        <img src={src} alt={photo.name} className="h-full w-full object-cover" />
+      ) : failed ? (
+        <span className="px-1 text-[10px] text-gray-500">{photo.name}</span>
+      ) : (
+        <Spinner className="h-4 w-4" />
+      )}
+    </span>
   );
 }
 
@@ -157,50 +178,35 @@ function Centered({ children }: { children: React.ReactNode }) {
   return <div className="flex h-full flex-col items-center justify-center text-center">{children}</div>;
 }
 
-function ErrorView({ error, onRetry, url }: { error: DriveError; onRetry: () => void; url: string }) {
-  const help: Record<DriveError['code'], string> = {
-    auth: 'Autoriza el acceso para ver las fotos.',
-    'api-disabled': 'Falta activar la API de Google Drive en el proyecto (un paso de configuración, una sola vez).',
-    'no-access': 'Esta cuenta no tiene permiso sobre la carpeta. Debe estar compartida con tu correo de Google.',
-    network: 'Revisa tu conexión a internet.',
-    other: '',
-  };
+const HELP: Partial<Record<PhotoError['code'], string>> = {
+  'no-access': 'La carpeta 05.CLIENTES aún no está compartida con la app (ss-fotos@taller-ss.iam.gserviceaccount.com).',
+  'not-configured': 'Falta terminar la configuración de las fotos en el servidor.',
+  'api-disabled': 'Falta activar la API de Google Drive en el proyecto.',
+  network: 'Revisa tu conexión a internet.',
+};
+
+function ErrorView({ error, onRetry }: { error: PhotoError; onRetry: () => void }) {
   return (
     <Centered>
       <p className="font-medium">No se pudieron mostrar las fotos</p>
       <p className="mt-1 max-w-xs text-sm text-gray-300">{error.message}</p>
-      {help[error.code] && <p className="mt-1 max-w-xs text-xs text-gray-400">{help[error.code]}</p>}
-      {error.code === 'api-disabled' && (
-        <a
-          href="https://console.cloud.google.com/apis/library/drive.googleapis.com?project=taller-ss"
-          target="_blank"
-          rel="noreferrer"
-          className="mt-3 text-sm text-[#E63946] underline"
-        >
-          Activar la API de Drive
-        </a>
-      )}
-      <div className="mt-4 flex gap-3">
-        <button type="button" onClick={onRetry} className="rounded-md bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
-          Reintentar
-        </button>
-        <a href={url} target="_blank" rel="noreferrer" className="rounded-md bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
-          Abrir en Drive
-        </a>
-      </div>
+      {HELP[error.code] && <p className="mt-1 max-w-xs text-xs text-gray-400">{HELP[error.code]}</p>}
+      <button type="button" onClick={onRetry} className="mt-4 rounded-md bg-white/10 px-4 py-2 text-sm hover:bg-white/20">
+        Reintentar
+      </button>
     </Centered>
   );
 }
 
 function Lightbox({
+  order,
   photos,
-  token,
   index,
   onIndex,
   onClose,
 }: {
-  photos: DrivePhoto[];
-  token: string;
+  order: number;
+  photos: MissionPhoto[];
   index: number;
   onIndex: (i: number) => void;
   onClose: () => void;
@@ -209,24 +215,24 @@ function Lightbox({
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const touchX = useRef<number | null>(null);
-  const urls = useRef<string[]>([]);
 
   useEffect(() => {
     let alive = true;
+    let url: string | null = null;
     setSrc(null);
     setFailed(false);
-    fetchPhotoUrl(photo.id, token)
+    missionPhotoUrl(order, photo.id, 1600)
       .then((u) => {
-        urls.current.push(u);
+        url = u;
         if (alive) setSrc(u);
+        else URL.revokeObjectURL(u);
       })
       .catch(() => alive && setFailed(true));
     return () => {
       alive = false;
+      if (url) URL.revokeObjectURL(url);
     };
-  }, [photo.id, token]);
-
-  useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
+  }, [order, photo.id]);
 
   const step = (d: number) => onIndex((index + d + photos.length) % photos.length);
 

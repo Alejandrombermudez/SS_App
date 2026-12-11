@@ -114,9 +114,9 @@ export default function ClientPortal({ previewOf }: { previewOf?: string }) {
                       <span className="font-bold">{formatCOP(o.total)}</span>
                       <ChevronRight className="h-4 w-4 shrink-0 text-gray-500" />
                     </button>
-                    {o.photosUrl && (
+                    {(o.photosUrl || o.status === 'Orden de Servicio') && (
                       <PhotosButton
-                        url={o.photosUrl}
+                        order={o.number}
                         title={`Misión Nº ${formatOrderNumber(o.number)}`}
                         className="mt-1 flex w-full items-center justify-center gap-2 rounded-lg bg-white/10 py-2 text-sm hover:bg-white/20"
                       />

@@ -135,9 +135,10 @@ export default function InvoiceScreen() {
         >
           {busy === 'download' ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />} Descargar PDF
         </button>
-        {order.data?.photosUrl && (
+        {order.data && (order.data.photosUrl || order.data.status === 'Orden de Servicio') && (
           <PhotosButton
-            url={order.data.photosUrl}
+            order={order.data.number}
+            showDriveLink={role !== 'client'}
             title={`Misión Nº ${formatOrderNumber(order.data.number)}`}
             className="flex items-center gap-2 rounded-md bg-white/15 px-4 py-2 text-sm font-semibold text-white"
           />
