@@ -44,8 +44,9 @@ export default function ImportScreen() {
   const [exp, setExp] = useState<AccessExport | null>(null);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const [modes, setModes] = useState(DEFAULT_MODES);
-  // Catálogo idéntico a Access (quita los servicios que solo existen en la app).
-  const [catalogExact, setCatalogExact] = useState(true);
+  // Catálogo idéntico a Access (quita los servicios que solo existen en la app). Apagado por
+  // defecto: el taller ya creó y usa servicios propios en la app.
+  const [catalogExact, setCatalogExact] = useState(false);
   const lastData = useRef<AccessExport | null>(null);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [result, setResult] = useState<string[]>([]);
@@ -221,7 +222,8 @@ export default function ImportScreen() {
                 />
                 <span>
                   <strong>Catálogo idéntico a Access.</strong> Quita los servicios que solo existen en la app (no afecta
-                  el historial: cada misión guarda su propia copia de los servicios).
+                  el historial: cada misión guarda su propia copia de los servicios). Déjalo desmarcado si en la app se
+                  crearon servicios que se quieren conservar.
                 </span>
               </label>
               <div className="space-y-2">
